@@ -1,0 +1,51 @@
+name: Publicar versão
+
+# Robô Linux (grátis em repositório público). Não monta nada: só transforma em versão
+# os instaladores que chegam prontos na branch "enviar" (montados no Mac do Aislan).
+# Na branch "enviar": pasta enviar/ com os instaladores, BUILD (número) e NOTAS.txt.
+on:
+  push:
+    branches: [enviar]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+env:
+  APP: UpRiver
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Criar a versão
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          B="$(tr -cd '0-9' < enviar/BUILD)"
+          test -n "$B"
+          if gh release view "build-$B" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A versão build-$B já existe."; exit 1
+          fi
+          mkdir out
+          find enviar -maxdepth 1 -type f ! -name BUILD ! -name NOTAS.txt -exec cp {} out/ \;
+          ls -la out
+          gh release create "build-$B" out/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target main \
+            --title "$APP 1.0.$B" \
+            --notes-file enviar/NOTAS.txt \
+            --latest
+
+      - name: Apagar a branch de envio
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/enviar" || true
